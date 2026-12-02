@@ -338,7 +338,10 @@ function Get-InstallerRefs {
         $patches = $ud.OpenSubKey("$sid\Patches")
         if ($patches) {
             foreach ($pc in $patches.GetSubKeyNames()) {
-                $lp = $patches.OpenSubKey($pc).GetValue('LocalPackage')
+                $pk = $patches.OpenSubKey($pc)
+                if (-not $pk) { continue }
+                $lp = [string]$pk.GetValue('LocalPackage')
+                $pk.Close()
                 if ($lp) { $refs[$lp.ToLower()] = $true; $patchPath[$pc] = $lp }
             }
         }
@@ -347,8 +350,10 @@ function Get-InstallerRefs {
             foreach ($prod in $products.GetSubKeyNames()) {
                 if (-not $prodFiles.ContainsKey($prod)) { $prodFiles[$prod] = New-Object System.Collections.Generic.List[string] }
                 $ip = $products.OpenSubKey("$prod\InstallProperties")
-                if ($ip -and $ip.GetValue('LocalPackage')) {
-                    $lp = $ip.GetValue('LocalPackage'); $refs[$lp.ToLower()] = $true; $prodFiles[$prod].Add($lp)
+                if ($ip) {
+                    $lp = [string]$ip.GetValue('LocalPackage')
+                    $ip.Close()
+                    if ($lp) { $refs[$lp.ToLower()] = $true; $prodFiles[$prod].Add($lp) }
                 }
                 $pp = $products.OpenSubKey("$prod\Patches")
                 if ($pp) { $prodPatchCodes[$prod] = $pp.GetSubKeyNames() }
@@ -680,8 +685,8 @@ try {
             'AppData\LocalLow\Adobe\AcroCef\DC\Acrobat\Cache\Service Worker\ScriptCache'
         )
         $profileSid = @{}
-        Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { -not $_.Special } |
-            ForEach-Object { $profileSid[$_.LocalPath.ToLower()] = $_.SID }
+        Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { -not $_.Special -and $_.LocalPath } |
+            ForEach-Object { $profileSid[([string]$_.LocalPath).ToLower()] = $_.SID }
         $busySids = Get-AcrobatBusySids
 
         $iconsBytes = 0L; $cacheBytes = 0L; $saltati = New-Object System.Collections.Generic.List[string]
@@ -832,5 +837,8 @@ try {
 }
 catch {
     Out-Log "ERRORE: $($_.Exception.Message)"
+    Out-Log "  Riga: $($_.InvocationInfo.ScriptLineNumber)"
+    Out-Log "  Istruzione: $(([string]$_.InvocationInfo.Line).Trim())"
+    Out-Log "  Stack: $($_.ScriptStackTrace)"
     exit 1
 }
